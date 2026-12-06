@@ -56,7 +56,15 @@ bot.on('error', (error: Error) => {
 
 async function handleIncomingMessage(msg: Message) {
   const isSelf = msg.self()
-
+  console.log('[Wechaty Message]', {
+      direction: isSelf ? 'outbound' : 'inbound',
+      messageId: msg.id,
+      type: String(msg.type()),
+      talker: msg.talker()?.name() ?? 'unknown',
+      listener: msg.listener()?.name() ?? 'unknown',
+      content: msg.text(),
+      createdAt: msg.date(),
+    })
   // 自己发送的消息：保存接收方信息
   // 别人发送的消息：保存发送方信息
   const contact = isSelf ? msg.listener() : msg.talker()
