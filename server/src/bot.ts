@@ -55,32 +55,36 @@ bot.on('error', (error: Error) => {
 })
 
 async function handleIncomingMessage(msg: Message) {
-  // Only persist messages received from another account. Do not call msg.room()
-  // here: Neo 0.1.1's current scope is direct text messaging, and room payload
-  // support is not assumed by this service.
-  if (msg.self()) return
+  const isSelf = msg.self()
 
-  const sender = msg.from()
-  if (!sender) return
+  // 自己发送的消息：保存接收方信息
+  // 别人发送的消息：保存发送方信息
+  const contact = isSelf ? msg.listener() : msg.talker()
 
-  const contactId = sender.id
-  const displayName = sender.name() || contactId
+  if (!contact) return
+
+  const contactId = contact.id
+  const displayName = contact.name() || contactId
   const content = msg.text() ?? ''
   const createdAt = msg.date() ?? new Date()
   const messageType = String(msg.type())
 
   await saveContact(contactId, displayName)
+
   const saved = await saveMessage({
     wechatMessageId: msg.id,
     contactId,
-    direction: 'inbound',
+    direction: isSelf ? 'outbound' : 'inbound',
     messageType,
     content,
     createdAt,
   })
 
-  if (saved) publish('message', { ...saved, contact_name: displayName })
+  if (saved) {
+    publish('message', { ...saved, contact_name: displayName })
+  }
 }
+
 
 bot.on('message', (msg: Message) => {
   void handleIncomingMessage(msg).catch(error => {
@@ -90,14 +94,23 @@ bot.on('message', (msg: Message) => {
 })
 
 export async function sendText(contactId: string, content: string) {
-  if (!botState.loggedIn) throw new Error('WeChat account is not logged in')
-  const contact = bot.Contact.load(contactId)
+  if (!botState.loggedIn) {
+    throw new Error('WeChat account is not logged in')
+  }
+
+  // 等待查找联系人完成
+  const contact = await bot.Contact.find({ id: contactId })
+
+  if (!contact) {
+    throw new Error(`Contact not found: ${contactId}`)
+  }
+
   await contact.say(content)
 
-  // Save outgoing API messages ourselves. The message event handler skips self messages
-  // to avoid duplicate records.
+  // Save outgoing API messages ourselves.
   const displayName = contact.name() || contactId
   await saveContact(contactId, displayName)
+
   const saved = await saveMessage({
     contactId,
     direction: 'outbound',
@@ -105,6 +118,10 @@ export async function sendText(contactId: string, content: string) {
     content,
     createdAt: new Date(),
   })
-  if (saved) publish('message', { ...saved, contact_name: displayName })
+
+  if (saved) {
+    publish('message', { ...saved, contact_name: displayName })
+  }
+
   return saved
 }
